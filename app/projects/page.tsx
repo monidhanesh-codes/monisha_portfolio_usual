@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Layers } from "lucide-react";
 import StarField from "@/components/StarField";
+import PasswordModal from "@/components/PasswordModal";
 
 interface Project {
   id: string;
@@ -19,6 +20,10 @@ interface Project {
   visualHighlight?: string;
   demoUrl?: string;
   imageUrl?: string;
+  ctaLabel?: string;
+  highlightTitle?: boolean;
+  passwordProtected?: boolean;
+  protectedEndpoint?: string;
 }
 
 const PROJECTS: Project[] = [
@@ -67,18 +72,21 @@ const PROJECTS: Project[] = [
 
   // Website Tab Projects
   {
-    id: "apptivo",
+    id: "hr-block",
     number: "01",
-    title: "Apptivo",
+    title: "H&R Block",
+    highlightTitle: true,
     description:
-      "Apptivo is an all-in-one cloud business management platform offering CRM, project management, invoicing, help desk, and other integrated business applications.",
+      "A unified small business tax filing experience connecting Wave accounting with H&R Block to streamline data sync and filing into one seamless workflow.",
     category: "Websites",
-    year: "2024",
-    Skills: ["Wireframing & Prototyping", "Prompt Engineering", "Information Architecture", "Interaction Design"],
-    demoUrl: "https://www.apptivo.com/",
-    imageUrl: "/apptivo-preview.png",
-    color: "#72E6E8",
-    visualHighlight: "Cloud Business Management Platform",
+    year: "2026",
+    Skills: ["UX Design", "Customer Journey", "ABC User Testing", "User Interviews", "Prototyping"],
+    ctaLabel: "VIEW CASE STUDY",
+    passwordProtected: true,
+    protectedEndpoint: "/api/case-study/hr-block",
+    imageUrl: "/hrb-wave-preview.jpg",
+    color: "#75E1E1",
+    visualHighlight: "Wave × H&R Block Unified Tax Filing",
   },
   {
     id: "joggle",
@@ -165,7 +173,13 @@ const CATEGORIES = ["Mobile Apps", "Websites", "Admin Portals"] as const;
 
 // ─── Project Card ─────────────────────────────────────────────────────────────
 
-function ProjectCard({ project }: { project: Project }) {
+function ProjectCard({
+  project,
+  onRequestUnlock,
+}: {
+  project: Project;
+  onRequestUnlock: (project: Project) => void;
+}) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [isHovered, setIsHovered] = useState(false);
 
@@ -243,7 +257,13 @@ function ProjectCard({ project }: { project: Project }) {
             </div>
 
             {/* Title */}
-            <h2 className="text-xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#F2F6FA] group-hover:text-[#72E6E8] transition-colors duration-300">
+            <h2
+              className={`text-xl sm:text-3xl lg:text-4xl font-semibold tracking-tight transition-colors duration-300 ${
+                project.highlightTitle
+                  ? "text-[#75E1E1]"
+                  : "text-[#F2F6FA] group-hover:text-[#72E6E8]"
+              }`}
+            >
               {project.title}
             </h2>
 
@@ -272,15 +292,27 @@ function ProjectCard({ project }: { project: Project }) {
             </div>
 
             <div>
-              <Link
-                href={project.demoUrl || "/contact"}
-                target={project.demoUrl ? "_blank" : undefined}
-                rel={project.demoUrl ? "noopener noreferrer" : undefined}
-                className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-full text-[11px] sm:text-xs font-mono tracking-wider text-[#72E6E8] bg-[#72E6E8]/10 group-hover:bg-[#72E6E8]/20 border border-[#72E6E8]/40 transition-all duration-300 shadow-[0_0_15px_rgba(114,230,232,0.1)] group-hover:shadow-[0_0_25px_rgba(114,230,232,0.35)] cursor-pointer"
-              >
-                <span>VIEW PROJECT</span>
-                <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 transform group-hover:translate-x-1.5 group-hover:-translate-y-0.5 transition-transform duration-300" />
-              </Link>
+              {project.passwordProtected ? (
+                <button
+                  type="button"
+                  onClick={() => onRequestUnlock(project)}
+                  aria-label={`${project.ctaLabel || "VIEW PROJECT"}: ${project.title} (password protected)`}
+                  className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-full text-[11px] sm:text-xs font-mono tracking-wider text-[#72E6E8] bg-[#72E6E8]/10 group-hover:bg-[#72E6E8]/20 border border-[#72E6E8]/40 transition-all duration-300 shadow-[0_0_15px_rgba(114,230,232,0.1)] group-hover:shadow-[0_0_25px_rgba(114,230,232,0.35)] cursor-pointer"
+                >
+                  <span>{project.ctaLabel || "VIEW PROJECT"}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 transform group-hover:translate-x-1.5 group-hover:-translate-y-0.5 transition-transform duration-300" />
+                </button>
+              ) : (
+                <Link
+                  href={project.demoUrl || "/contact"}
+                  target={project.demoUrl ? "_blank" : undefined}
+                  rel={project.demoUrl ? "noopener noreferrer" : undefined}
+                  className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-full text-[11px] sm:text-xs font-mono tracking-wider text-[#72E6E8] bg-[#72E6E8]/10 group-hover:bg-[#72E6E8]/20 border border-[#72E6E8]/40 transition-all duration-300 shadow-[0_0_15px_rgba(114,230,232,0.1)] group-hover:shadow-[0_0_25px_rgba(114,230,232,0.35)] cursor-pointer"
+                >
+                  <span>{project.ctaLabel || "VIEW PROJECT"}</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 transform group-hover:translate-x-1.5 group-hover:-translate-y-0.5 transition-transform duration-300" />
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -338,7 +370,13 @@ function ProjectCard({ project }: { project: Project }) {
 
 // ─── Stacked Section ──────────────────────────────────────────────────────────
 
-function StackedProjectsSection({ projects }: { projects: Project[] }) {
+function StackedProjectsSection({
+  projects,
+  onRequestUnlock,
+}: {
+  projects: Project[];
+  onRequestUnlock: (project: Project) => void;
+}) {
   if (projects.length === 0) {
     return (
       <div className="py-24 text-center text-[#B7C7D9] font-mono text-sm border border-dashed border-[#F2F6FA]/15 rounded-3xl">
@@ -359,7 +397,7 @@ function StackedProjectsSection({ projects }: { projects: Project[] }) {
             zIndex: idx + 1,
           }}
         >
-          <ProjectCard project={project} />
+          <ProjectCard project={project} onRequestUnlock={onRequestUnlock} />
         </div>
       ))}
     </section>
@@ -370,6 +408,63 @@ function StackedProjectsSection({ projects }: { projects: Project[] }) {
 
 export default function ProjectsPage() {
   const [activeCategory, setActiveCategory] = useState<string>("Mobile Apps");
+  const [pendingProject, setPendingProject] = useState<Project | null>(null);
+
+  const revokeToken = useCallback((token: string | null) => {
+    if (!token) return;
+    void fetch("/api/case-study/lock", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      keepalive: true,
+    }).catch(() => {
+      // Best-effort revocation
+    });
+  }, []);
+
+  const handleRequestUnlock = (project: Project) => {
+    setPendingProject(project);
+  };
+
+  const handleClosePasswordModal = () => {
+    setPendingProject(null);
+  };
+
+  const handleUnlockSuccess = useCallback(
+    async (token: string) => {
+      const endpoint = pendingProject?.protectedEndpoint;
+      setPendingProject(null);
+
+      if (!endpoint) {
+        revokeToken(token);
+        return;
+      }
+
+      try {
+        const res = await fetch(endpoint, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+
+        if (!res.ok) return;
+
+        const data = (await res.json()) as { caseStudyUrl?: string };
+        if (typeof data.caseStudyUrl === "string" && data.caseStudyUrl.length > 0) {
+          const newTab = window.open(data.caseStudyUrl, "_blank");
+          if (newTab) {
+            newTab.opener = null;
+          } else {
+            window.location.assign(data.caseStudyUrl);
+          }
+        }
+      } finally {
+        // Immediately revoke the single-use temporary token after opening
+        revokeToken(token);
+      }
+    },
+    [pendingProject, revokeToken]
+  );
 
   const filteredProjects =
     activeCategory === "All"
@@ -424,9 +519,19 @@ export default function ProjectsPage() {
           </div>
 
           {/* Projects */}
-          <StackedProjectsSection projects={filteredProjects} />
+          <StackedProjectsSection
+            projects={filteredProjects}
+            onRequestUnlock={handleRequestUnlock}
+          />
         </div>
       </main>
+
+      {/* NDA Password Protection Modal */}
+      <PasswordModal
+        isOpen={Boolean(pendingProject)}
+        onClose={handleClosePasswordModal}
+        onSuccess={handleUnlockSuccess}
+      />
     </>
   );
 }

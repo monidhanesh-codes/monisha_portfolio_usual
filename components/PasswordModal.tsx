@@ -6,20 +6,30 @@ import { Lock, X, Check, ShieldAlert, KeyRound } from "lucide-react";
 interface PasswordModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (token: string, expiresAt: number) => void;
 }
-
-const CORRECT_PASSWORD = "4042";
 
 export default function PasswordModal({
   isOpen,
   onClose,
   onSuccess,
 }: PasswordModalProps) {
+  if (!isOpen) return null;
+  return <PasswordModalDialog onClose={onClose} onSuccess={onSuccess} />;
+}
+
+function PasswordModalDialog({
+  onClose,
+  onSuccess,
+}: {
+  onClose: () => void;
+  onSuccess: (token: string, expiresAt: number) => void;
+}) {
   const [digits, setDigits] = useState<string[]>(["", "", "", ""]);
   const [error, setError] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>("");
   const [isSuccess, setIsSuccess] = useState<boolean>(false);
+  const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isShaking, setIsShaking] = useState<boolean>(false);
 
   const inputRef0 = useRef<HTMLInputElement>(null);
@@ -29,43 +39,35 @@ export default function PasswordModal({
   const inputRefs = [inputRef0, inputRef1, inputRef2, inputRef3];
 
   const modalRef = useRef<HTMLDivElement>(null);
+  const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const verifyingRef = useRef<boolean>(false);
 
-  // Reset state on open
+  // Lock body scroll, focus first input, and clear timers on unmount
   useEffect(() => {
-    if (isOpen) {
-      setDigits(["", "", "", ""]);
-      setError(false);
-      setErrorMessage("");
-      setIsSuccess(false);
-      setIsShaking(false);
+    const originalOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
 
-      // Lock body scroll
-      const originalOverflow = document.body.style.overflow;
-      document.body.style.overflow = "hidden";
+    const focusTimer = setTimeout(() => {
+      inputRef0.current?.focus();
+    }, 120);
 
-      // Focus first input box
-      const timer = setTimeout(() => {
-        inputRef0.current?.focus();
-      }, 120);
-
-      return () => {
-        document.body.style.overflow = originalOverflow;
-        clearTimeout(timer);
-      };
-    }
-  }, [isOpen]);
+    return () => {
+      document.body.style.overflow = originalOverflow;
+      clearTimeout(focusTimer);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+    };
+  }, []);
 
   // Handle Escape key & focus trapping
   useEffect(() => {
-    if (!isOpen) return;
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
         return;
       }
 
-      // Focus trap inside modal
       if (e.key === "Tab" && modalRef.current) {
         const focusables = modalRef.current.querySelectorAll<HTMLElement>(
           'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -87,34 +89,78 @@ export default function PasswordModal({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [onClose]);
 
-  // Validate entered password
+  const triggerError = useCallback((message: string, clearInputs: boolean) => {
+    setError(true);
+    setErrorMessage(message);
+    setIsShaking(true);
+
+    if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+    shakeTimerRef.current = setTimeout(() => setIsShaking(false), 500);
+
+    if (clearInputs) {
+      if (resetTimerRef.current) clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = setTimeout(() => {
+        setDigits(["", "", "", ""]);
+        inputRef0.current?.focus();
+      }, 300);
+    }
+  }, []);
+
+  // Server-side password verification only — no client-side comparison or secret
   const validatePassword = useCallback(
-    (enteredPassword: string) => {
-      if (enteredPassword === CORRECT_PASSWORD) {
-        setError(false);
-        setErrorMessage("");
-        setIsSuccess(true);
-        setTimeout(() => {
-          onSuccess();
-        }, 600);
-      } else {
-        setError(true);
-        setErrorMessage("Incorrect password. Please try again.");
-        setIsShaking(true);
-        setTimeout(() => setIsShaking(false), 500);
-        setTimeout(() => {
+    async (enteredPassword: string) => {
+      if (verifyingRef.current) return;
+      verifyingRef.current = true;
+      setIsVerifying(true);
+      setError(false);
+      setErrorMessage("");
+
+      try {
+        const response = await fetch("/api/case-study/unlock", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          cache: "no-store",
+          body: JSON.stringify({ password: enteredPassword }),
+        });
+
+        let payload: { token?: string; expiresAt?: number; error?: string } = {};
+        try {
+          payload = await response.json();
+        } catch {
+          payload = {};
+        }
+
+        if (response.ok && typeof payload.token === "string" && payload.token.length > 0) {
+          const token = payload.token;
+          const expiresAt = typeof payload.expiresAt === "number" ? payload.expiresAt : 0;
+          setIsSuccess(true);
           setDigits(["", "", "", ""]);
-          inputRef0.current?.focus();
-        }, 300);
+          onSuccess(token, expiresAt);
+          return;
+        }
+
+        triggerError(
+          payload.error || "Incorrect password. Please try again.",
+          true
+        );
+      } catch {
+        triggerError(
+          "Unable to verify password right now. Please try again.",
+          false
+        );
+      } finally {
+        verifyingRef.current = false;
+        setIsVerifying(false);
       }
     },
-    [onSuccess]
+    [onSuccess, triggerError]
   );
 
   // Handle single digit changes
   const handleChange = (index: number, value: string) => {
+    if (isVerifying || isSuccess) return;
     if (error) {
       setError(false);
       setErrorMessage("");
@@ -137,12 +183,15 @@ export default function PasswordModal({
 
     const fullCode = newDigits.join("");
     if (fullCode.length === 4) {
-      validatePassword(fullCode);
+      void validatePassword(fullCode);
     }
   };
 
   // Handle Backspace & Arrow key navigation
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+  const handleKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
     if (e.key === "Backspace") {
       if (!digits[index] && index > 0) {
         const newDigits = [...digits];
@@ -160,7 +209,11 @@ export default function PasswordModal({
   // Handle paste
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     e.preventDefault();
-    const pastedData = e.clipboardData.getData("text").replace(/[^0-9]/g, "").slice(0, 4);
+    if (isVerifying || isSuccess) return;
+    const pastedData = e.clipboardData
+      .getData("text")
+      .replace(/[^0-9]/g, "")
+      .slice(0, 4);
     if (pastedData) handlePasteData(pastedData);
   };
 
@@ -172,7 +225,7 @@ export default function PasswordModal({
     setDigits(newDigits);
 
     if (pastedDigits.length === 4) {
-      validatePassword(pastedDigits);
+      void validatePassword(pastedDigits);
     } else {
       const nextFocus = Math.min(pastedDigits.length, 3);
       inputRefs[nextFocus].current?.focus();
@@ -181,18 +234,14 @@ export default function PasswordModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isVerifying || isSuccess) return;
     const entered = digits.join("");
     if (entered.length < 4) {
-      setError(true);
-      setErrorMessage("Please enter all 4 digits.");
-      setIsShaking(true);
-      setTimeout(() => setIsShaking(false), 500);
+      triggerError("Please enter all 4 digits.", false);
       return;
     }
-    validatePassword(entered);
+    void validatePassword(entered);
   };
-
-  if (!isOpen) return null;
 
   return (
     <div
@@ -276,7 +325,7 @@ export default function PasswordModal({
         </div>
 
         {/* 4-Digit Password Form */}
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="space-y-5" autoComplete="off">
           <div className="flex justify-center items-center gap-3 sm:gap-4 my-2">
             {digits.map((digit, idx) => (
               <input
@@ -284,13 +333,15 @@ export default function PasswordModal({
                 ref={inputRefs[idx]}
                 type="password"
                 inputMode="numeric"
+                autoComplete="off"
                 maxLength={1}
                 value={digit}
+                disabled={isVerifying || isSuccess}
                 onChange={(e) => handleChange(idx, e.target.value)}
                 onKeyDown={(e) => handleKeyDown(idx, e)}
                 onPaste={handlePaste}
                 aria-label={`Digit ${idx + 1} of 4`}
-                className={`w-12 h-14 sm:w-14 sm:h-16 text-center text-xl sm:text-2xl font-mono font-bold rounded-2xl bg-[#142B52]/70 border transition-all duration-200 outline-none ${
+                className={`w-12 h-14 sm:w-14 sm:h-16 text-center text-xl sm:text-2xl font-mono font-bold rounded-2xl bg-[#142B52]/70 border transition-all duration-200 outline-none disabled:opacity-60 ${
                   error
                     ? "border-[#D99BCF] bg-[#D99BCF]/10 text-[#D99BCF] focus:ring-2 focus:ring-[#D99BCF]/60"
                     : isSuccess
@@ -303,8 +354,11 @@ export default function PasswordModal({
 
           {/* Error message */}
           {errorMessage && (
-            <p className="text-center text-xs font-mono text-[#D99BCF] flex items-center justify-center gap-1.5">
-              <span>●</span>
+            <p
+              role="alert"
+              className="text-center text-xs font-mono text-[#D99BCF] flex items-center justify-center gap-1.5"
+            >
+              <span aria-hidden="true">●</span>
               <span>{errorMessage}</span>
             </p>
           )}
@@ -312,11 +366,11 @@ export default function PasswordModal({
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isSuccess}
-            className={`w-full py-3.5 px-6 rounded-2xl font-mono text-xs sm:text-sm tracking-wider font-semibold transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer ${
+            disabled={isSuccess || isVerifying}
+            className={`w-full py-3.5 px-6 rounded-2xl font-mono text-xs sm:text-sm tracking-wider font-semibold transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
               isSuccess
                 ? "bg-[#72E6E8] text-[#142B52] shadow-[0_0_25px_rgba(114,230,232,0.5)]"
-                : "bg-[#72E6E8] hover:bg-[#88f0f2] text-[#142B52] shadow-[0_0_20px_rgba(114,230,232,0.3)] hover:shadow-[0_0_30px_rgba(114,230,232,0.5)]"
+                : "bg-[#72E6E8] hover:bg-[#88f0f2] text-[#142B52] shadow-[0_0_20px_rgba(114,230,232,0.3)] hover:shadow-[0_0_30px_rgba(114,230,232,0.5)] disabled:opacity-80"
             }`}
           >
             {isSuccess ? (
@@ -324,6 +378,8 @@ export default function PasswordModal({
                 <span>ACCESS GRANTED</span>
                 <Check className="w-4 h-4 stroke-[3]" />
               </>
+            ) : isVerifying ? (
+              <span>VERIFYING...</span>
             ) : (
               <>
                 <span>UNLOCK ACCESS</span>
